@@ -1,0 +1,10 @@
+@baseUrl = https://localhost:7001
+
+### Verify credentials (replace with locally provisioned values)
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "user@example.com",
+  "password": "replace-me"
+}

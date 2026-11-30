@@ -1,6 +1,16 @@
 @inherits LayoutComponentBase
+@inject AuthenticationService Auth
+@inject NavigationManager Navigation
 
 <div class="app-shell">
-    <header><a href="/" class="brand">✓ <span>Today</span></a></header>
+    <header><a href="/" class="brand">✓ <span>Today</span></a>@if (Auth.IsAuthenticated) { <button class="sign-out" @onclick="SignOutAsync">Sign out</button> }</header>
     <main>@Body</main>
 </div>
+
+@code {
+    private async Task SignOutAsync()
+    {
+        await Auth.SignOutAsync();
+        Navigation.NavigateTo("/login", replace: true);
+    }
+}

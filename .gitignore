@@ -1,3 +1,4 @@
 bin/
 obj/
 .vs/
+src/TodoList.Api/Data/credential.json

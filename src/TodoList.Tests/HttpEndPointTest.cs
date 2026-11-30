@@ -5,8 +5,11 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Net.Http.Headers;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -40,8 +43,46 @@ public class HttpEndPointTest
             {
                 services.RemoveAll<ITodoStore>();
                 services.AddSingleton<ITodoStore>(new JsonTodoStore(environment));
+                services.RemoveAll<IAuthenticationService>();
+                services.AddSingleton<IAuthenticationService>(new JsonAuthenticationService(environment));
             }));
         _client = _factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+    }
+
+    [Test]
+    public async Task LoginValidatesCredentialsAndInput()
+    {
+        var credential = new Credential { Email = "user@example.com" };
+        credential.PasswordHash = new PasswordHasher<Credential>().HashPassword(credential, "correct password");
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Data", "credential.json"),
+            System.Text.Json.JsonSerializer.Serialize(new[] { credential }));
+
+        using var valid = await _client.PostAsJsonAsync("/api/auth/login", new { email = "USER@example.com", password = "correct password" });
+        using var wrong = await _client.PostAsJsonAsync("/api/auth/login", new { email = "user@example.com", password = "wrong" });
+        using var unknown = await _client.PostAsJsonAsync("/api/auth/login", new { email = "other@example.com", password = "correct password" });
+        using var missing = await _client.PostAsJsonAsync("/api/auth/login", new { email = "user@example.com" });
+        using var malformed = await _client.PostAsync("/api/auth/login", new StringContent("{", System.Text.Encoding.UTF8, "application/json"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(valid.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(wrong.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+            Assert.That(unknown.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+            Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That(malformed.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        });
+    }
+
+    [Test]
+    public async Task LoginFailsWhenCredentialFileIsMissingOrInvalid()
+    {
+        using var missing = await _client.PostAsJsonAsync("/api/auth/login", new { email = "user@example.com", password = "password" });
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Data", "credential.json"), "not json");
+        using var invalid = await _client.PostAsJsonAsync("/api/auth/login", new { email = "user@example.com", password = "password" });
+        Assert.Multiple(() =>
+        {
+            Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.InternalServerError));
+            Assert.That(invalid.StatusCode, Is.EqualTo(HttpStatusCode.InternalServerError));
+        });
     }
 
     /// <summary>
@@ -61,6 +102,7 @@ public class HttpEndPointTest
     [Test]
     public async Task CrudEndpointsCreateReadUpdateAndDeleteItem()
     {
+        await AuthenticateAsync();
         using var initial = await _client.GetAsync("/api/todos");
         Assert.That(initial.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         Assert.That(await initial.Content.ReadFromJsonAsync<List<TodoItem>>(), Is.Empty);
@@ -100,6 +142,7 @@ public class HttpEndPointTest
     [Test]
     public async Task MissingItemReturnsNotFoundForGetPutAndDelete()
     {
+        await AuthenticateAsync();
         var url = $"/api/todos/{Guid.NewGuid()}";
         using var get = await _client.GetAsync(url);
         using var put = await _client.PutAsJsonAsync(url, new UpdateTodoRequest { Title = "Missing" });
@@ -118,6 +161,7 @@ public class HttpEndPointTest
     [Test]
     public async Task InvalidIdentifiersAndMalformedJsonAreRejected()
     {
+        await AuthenticateAsync();
         using var invalidId = await _client.GetAsync("/api/todos/not-a-guid");
         using var invalidJson = await _client.PostAsync("/api/todos", new StringContent("{", System.Text.Encoding.UTF8, "application/json"));
         Assert.Multiple(() =>
@@ -126,6 +170,62 @@ public class HttpEndPointTest
             Assert.That(invalidJson.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         });
     }
+
+    [Test]
+    public async Task TodoEndpointsRejectMissingAndInvalidTokens()
+    {
+        using var missing = await _client.GetAsync("/api/todos");
+        var url = $"/api/todos/{Guid.NewGuid()}";
+        using var get = await _client.GetAsync(url);
+        using var create = await _client.PostAsJsonAsync("/api/todos", new CreateTodoRequest { Title = "Task" });
+        using var update = await _client.PutAsJsonAsync(url, new UpdateTodoRequest { Title = "Task" });
+        using var delete = await _client.DeleteAsync(url);
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "invalid-token");
+        using var invalid = await _client.PostAsJsonAsync("/api/todos", new CreateTodoRequest { Title = "Task" });
+        Assert.Multiple(() =>
+        {
+            Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+            Assert.That(get.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+            Assert.That(create.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+            Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+            Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+            Assert.That(invalid.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        });
+    }
+
+    [Test]
+    public async Task TodoEndpointsRejectExpiredTokens()
+    {
+        await WriteCredentialAsync();
+        using var factory = _factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.Configure<BearerTokenOptions>(BearerTokenDefaults.AuthenticationScheme, options =>
+                options.BearerTokenExpiration = TimeSpan.FromSeconds(-1))));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using var login = await client.PostAsJsonAsync("/api/auth/login", new { email = "user@example.com", password = "correct password" });
+        var token = await login.Content.ReadFromJsonAsync<TokenResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
+        using var result = await client.GetAsync("/api/todos");
+        Assert.That(result.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+    }
+
+    private async Task AuthenticateAsync()
+    {
+        await WriteCredentialAsync();
+        using var response = await _client.PostAsJsonAsync("/api/auth/login", new { email = "user@example.com", password = "correct password" });
+        response.EnsureSuccessStatusCode();
+        var token = await response.Content.ReadFromJsonAsync<TokenResponse>();
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
+    }
+
+    private async Task WriteCredentialAsync()
+    {
+        var credential = new Credential { Email = "user@example.com" };
+        credential.PasswordHash = new PasswordHasher<Credential>().HashPassword(credential, "correct password");
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Data", "credential.json"),
+            System.Text.Json.JsonSerializer.Serialize(new[] { credential }));
+    }
+
+    private sealed record TokenResponse(string AccessToken);
 
     /// <summary>
     /// Provides the minimal hosting environment required by the endpoint tests.

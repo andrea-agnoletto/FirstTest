@@ -1,4 +1,44 @@
-<Router AppAssembly="@typeof(App).Assembly">
-    <Found Context="routeData"><RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" /></Found>
-    <NotFound><LayoutView Layout="@typeof(MainLayout)"><p>That page does not exist.</p></LayoutView></NotFound>
-</Router>
+@implements IDisposable
+@inject AuthenticationService Auth
+
+@if (!_ready)
+{
+    <p class="boot">Loading…</p>
+}
+else
+{
+    <Router AppAssembly="@typeof(App).Assembly">
+        <Found Context="routeData">
+            @if (routeData.PageType == typeof(Pages.Login) || Auth.IsAuthenticated)
+            {
+                <RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" />
+            }
+            else
+            {
+                <RedirectToLogin />
+            }
+        </Found>
+        <NotFound>
+            @if (Auth.IsAuthenticated)
+            {
+                <LayoutView Layout="@typeof(MainLayout)"><p>That page does not exist.</p></LayoutView>
+            }
+            else
+            {
+                <RedirectToLogin />
+            }
+        </NotFound>
+    </Router>
+}
+
+@code {
+    private bool _ready;
+    protected override async Task OnInitializedAsync()
+    {
+        Auth.Changed += OnAuthChanged;
+        await Auth.InitializeAsync();
+        _ready = true;
+    }
+    private void OnAuthChanged() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Auth.Changed -= OnAuthChanged;
+}

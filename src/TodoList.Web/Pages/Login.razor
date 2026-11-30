@@ -1,0 +1,46 @@
+@page "/login"
+@inject AuthenticationService Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · TODO</PageTitle>
+<section class="login-card">
+    <p class="eyebrow">WELCOME BACK</p>
+    <h1>Sign in</h1>
+    <p class="summary">Sign in to see your tasks.</p>
+    @if (_error is not null) { <p class="error" role="alert">@_error</p> }
+    <EditForm Model="_input" OnValidSubmit="SignInAsync">
+        <label>Email <InputText @bind-Value="_input.Email" type="email" autocomplete="username" required /></label>
+        <label>Password <InputText @bind-Value="_input.Password" type="password" autocomplete="current-password" required /></label>
+        <button type="submit" class="primary" disabled="@_submitting">@(_submitting ? "Signing in…" : "Sign in")</button>
+    </EditForm>
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")] public string? ReturnUrl { get; set; }
+    private readonly LoginInput _input = new();
+    private bool _submitting;
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        if (Auth.IsAuthenticated) Navigation.NavigateTo(SafeReturnUrl(), replace: true);
+    }
+
+    private async Task SignInAsync()
+    {
+        _submitting = true;
+        _error = null;
+        try
+        {
+            if (await Auth.SignInAsync(_input.Email, _input.Password)) Navigation.NavigateTo(SafeReturnUrl(), replace: true);
+            else _error = "Email or password is incorrect.";
+        }
+        catch { _error = "Could not sign in. Please try again."; }
+        finally { _input.Password = string.Empty; _submitting = false; }
+    }
+
+    private string SafeReturnUrl() => !string.IsNullOrEmpty(ReturnUrl) && ReturnUrl.StartsWith('/') &&
+        !ReturnUrl.StartsWith("//") && !ReturnUrl.Contains('\\') && !ReturnUrl.StartsWith("/login", StringComparison.OrdinalIgnoreCase)
+        ? ReturnUrl : "/";
+    private sealed class LoginInput { public string Email { get; set; } = ""; public string Password { get; set; } = ""; }
+}
