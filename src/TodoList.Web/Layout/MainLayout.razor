@@ -3,7 +3,7 @@
 @inject NavigationManager Navigation
 
 <div class="app-shell">
-    <header><a href="/" class="brand">✓ <span>Today</span></a>@if (Auth.IsAuthenticated) { <button class="sign-out" @onclick="SignOutAsync">Sign out</button> }</header>
+    <header><a href="/" class="brand"><img src="images/todolist-logo.svg" alt="" /><span>Today</span></a>@if (Auth.IsAuthenticated) { <button class="sign-out" @onclick="SignOutAsync">Sign out</button> }</header>
     <main>@Body</main>
 </div>
 
