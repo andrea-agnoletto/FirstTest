@@ -17,9 +17,17 @@ public sealed class JsonAuthenticationService : IAuthenticationService
     private readonly PasswordHasher<Credential> _hasher = new();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    /// <summary>Initializes an authentication service using the content root's credential file.</summary>
+    /// <param name="environment">The hosting environment used to locate the content root.</param>
     public JsonAuthenticationService(IWebHostEnvironment environment) =>
         _filePath = Path.Combine(environment.ContentRootPath, "Data", "credential.json");
 
+    /// <summary>Verifies a password against the matching credential in the JSON file.</summary>
+    /// <param name="email">The account email address, compared without regard to case or surrounding whitespace.</param>
+    /// <param name="password">The password to verify.</param>
+    /// <param name="cancellationToken">A token used to cancel the file read.</param>
+    /// <returns><see langword="true"/> if the credentials are valid; otherwise, <see langword="false"/>.</returns>
+    /// <exception cref="InvalidDataException">The credential data or a matching password hash is invalid.</exception>
     public async Task<bool> AuthenticateAsync(string email, string password, CancellationToken cancellationToken)
     {
         await using var stream = File.OpenRead(_filePath);

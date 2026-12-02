@@ -49,6 +49,7 @@ public class HttpEndPointTest
         _client = _factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
     }
 
+    /// <summary>Verifies login with valid, invalid, missing, and malformed credentials.</summary>
     [Test]
     public async Task LoginValidatesCredentialsAndInput()
     {
@@ -72,6 +73,7 @@ public class HttpEndPointTest
         });
     }
 
+    /// <summary>Verifies that missing or invalid credential files cause server errors.</summary>
     [Test]
     public async Task LoginFailsWhenCredentialFileIsMissingOrInvalid()
     {
@@ -171,6 +173,7 @@ public class HttpEndPointTest
         });
     }
 
+    /// <summary>Verifies that TODO endpoints reject missing and invalid bearer tokens.</summary>
     [Test]
     public async Task TodoEndpointsRejectMissingAndInvalidTokens()
     {
@@ -193,6 +196,7 @@ public class HttpEndPointTest
         });
     }
 
+    /// <summary>Verifies that TODO endpoints reject an expired bearer token.</summary>
     [Test]
     public async Task TodoEndpointsRejectExpiredTokens()
     {
@@ -208,6 +212,7 @@ public class HttpEndPointTest
         Assert.That(result.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
     }
 
+    /// <summary>Creates test credentials and authenticates the test client.</summary>
     private async Task AuthenticateAsync()
     {
         await WriteCredentialAsync();
@@ -217,6 +222,7 @@ public class HttpEndPointTest
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
     }
 
+    /// <summary>Writes a test credential to the isolated data directory.</summary>
     private async Task WriteCredentialAsync()
     {
         var credential = new Credential { Email = "user@example.com" };
@@ -225,6 +231,8 @@ public class HttpEndPointTest
             System.Text.Json.JsonSerializer.Serialize(new[] { credential }));
     }
 
+    /// <summary>Represents the access token returned by the login endpoint.</summary>
+    /// <param name="AccessToken">The API access token.</param>
     private sealed record TokenResponse(string AccessToken);
 
     /// <summary>
